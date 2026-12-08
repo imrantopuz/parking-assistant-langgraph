@@ -29,6 +29,7 @@ class McpServerSettings(BaseSettings):
     observability: Literal["off", "phoenix"] = "off"
     phoenix_collector_endpoint: str = "http://localhost:6006"
     phoenix_project: str = "parkwise"
+    phoenix_api_key: str = ""  # only when Phoenix runs with authentication (PHOENIX_ENABLE_AUTH=true)
     observability_pii_mask: bool = True  # mask names, phones, plates ... in traces with the PII detector
 
     @property

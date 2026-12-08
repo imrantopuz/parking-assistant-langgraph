@@ -122,8 +122,16 @@ fi
 if [[ -n "${PHOENIX_URL:-}" ]]; then
   echo "Observability (Stage 4): Phoenix received the smoke test's traces."
   curl -fsS "${PHOENIX_URL}/healthz" > /dev/null
+  pcurl() {
+    if [[ -n "${PHOENIX_API_KEY:-}" ]]; then curl -H "Authorization: Bearer ${PHOENIX_API_KEY}" "$@"; else curl "$@"; fi
+  }
+  status=$(pcurl -sS -o /dev/null -w "%{http_code}" "${PHOENIX_URL}/v1/projects")
+  if [[ "${status}" == "401" ]]; then
+    echo "Phoenix requires authentication (401): set PHOENIX_ENABLE_AUTH=false (Terraform phoenix_enable_auth) or PHOENIX_API_KEY"
+    exit 1
+  fi
   for i in $(seq 1 15); do
-    if curl -fsS "${PHOENIX_URL}/v1/projects" | python3 -c "import json,sys; names=[p['name'] for p in json.load(sys.stdin)['data']]; print(names); sys.exit(0 if '${PHOENIX_PROJECT:-parkwise}' in names else 1)"; then
+    if pcurl -fsS "${PHOENIX_URL}/v1/projects" 2>/dev/null | python3 -c "import json,sys; names=[p['name'] for p in json.load(sys.stdin)['data']]; print(names); sys.exit(0 if '${PHOENIX_PROJECT:-parkwise}' in names else 1)" 2>/dev/null; then
       echo "Project ${PHOENIX_PROJECT:-parkwise} has traces (${PHOENIX_URL})."; break
     fi
     if [[ $i -eq 15 ]]; then echo "No traces in Phoenix (docker logs parkwise-api, OBSERVABILITY=phoenix?)"; exit 1; fi

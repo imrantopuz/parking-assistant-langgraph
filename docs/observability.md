@@ -70,5 +70,8 @@ Settings: `OBSERVABILITY` (off / phoenix), `PHOENIX_COLLECTOR_ENDPOINT`, `PHOENI
 `OBSERVABILITY_PII_MASK` (default true). With `OBSERVABILITY=off` there is no provider and no exporter; the span
 helpers are no-ops.
 
-Phoenix has no login by default; it is bound to 127.0.0.1. For a shared machine, enable its authentication
-(`PHOENIX_ENABLE_AUTH=true` and `PHOENIX_SECRET`, see the Phoenix docs) and send the API key from the services.
+Authentication: since Phoenix 21 the Docker image turns authentication on by default, so the container is started
+with `PHOENIX_ENABLE_AUTH=false` (Terraform variable `phoenix_enable_auth`). It stays local because the port is
+published on 127.0.0.1 only. For a shared machine set `phoenix_enable_auth=true`, create a system API key in the
+Phoenix UI and give it to the API and MCP server as `PHOENIX_API_KEY` (sent as `Authorization: Bearer`); the smoke
+test uses the same variable.

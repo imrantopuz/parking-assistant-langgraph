@@ -163,6 +163,12 @@ variable "phoenix_image" {
   default     = "arizephoenix/phoenix:version-22.2"
 }
 
+variable "phoenix_enable_auth" {
+  description = "Phoenix login and API keys. false: open, but published on 127.0.0.1 only. true: create a system API key in the Phoenix UI and give it to the services as PHOENIX_API_KEY"
+  type        = bool
+  default     = false
+}
+
 variable "phoenix_port" {
   description = "Phoenix UI and OTLP endpoint on localhost"
   type        = number

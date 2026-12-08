@@ -192,7 +192,8 @@ def setup_tracing(settings, service_name: str, app=None, exporter: SpanExporter 
             from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
             endpoint = settings.phoenix_collector_endpoint.rstrip("/") + "/v1/traces"
-            exporter = OTLPSpanExporter(endpoint=endpoint)
+            key = getattr(settings, "phoenix_api_key", "")
+            exporter = OTLPSpanExporter(endpoint=endpoint, headers={"authorization": f"Bearer {key}"} if key else None)
             log.info("Tracing to Phoenix at %s (project %s)", endpoint, settings.phoenix_project)
         if mask is None and getattr(settings, "observability_pii_mask", True):
             from parkwise.guardrails.pii import get_pii_detector

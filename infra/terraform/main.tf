@@ -125,6 +125,9 @@ resource "docker_container" "phoenix" {
   env = [
     "PHOENIX_WORKING_DIR=/mnt/data",
     "PHOENIX_PORT=6006",
+    # Phoenix 21+ turns authentication on in Docker (it binds to all interfaces inside the container). The port
+    # is published on 127.0.0.1 only, so it stays local; set phoenix_enable_auth=true and PHOENIX_API_KEY to lock it.
+    "PHOENIX_ENABLE_AUTH=${var.phoenix_enable_auth}",
   ]
 
   ports {
