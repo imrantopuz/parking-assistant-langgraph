@@ -145,3 +145,26 @@ variable "mcp_port" {
   type        = number
   default     = 8100
 }
+
+# ------------------------------------------------------------ Stage 4: observability
+variable "observability" {
+  description = "phoenix: the API and the MCP server send traces to the Phoenix container; off: no tracing"
+  type        = string
+  default     = "phoenix"
+  validation {
+    condition     = contains(["phoenix", "off"], var.observability)
+    error_message = "observability must be 'phoenix' or 'off'."
+  }
+}
+
+variable "phoenix_image" {
+  description = "Arize Phoenix image (pinned; tags are version-<major>.<minor>)"
+  type        = string
+  default     = "arizephoenix/phoenix:version-22.2"
+}
+
+variable "phoenix_port" {
+  description = "Phoenix UI and OTLP endpoint on localhost"
+  type        = number
+  default     = 6006
+}

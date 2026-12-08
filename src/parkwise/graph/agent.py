@@ -38,6 +38,7 @@ from parkwise.graph import router
 from parkwise.graph.booking import PROMPTS, BookingFlow
 from parkwise.graph.tools import LIVE_DATA_TOOLS, TOOL_NAMES, TOOL_SCHEMAS, Retriever, ToolBox
 from parkwise.guardrails.policy import Guardrails
+from parkwise.observability import app_span, set_attributes
 
 log = logging.getLogger(__name__)
 
@@ -360,9 +361,21 @@ def thread(session_id: str) -> dict:
 
 
 def chat(graph: CompiledStateGraph, session_id: str, message: str) -> ChatState:
-    """Run one user turn for a session and return the final state."""
-    return graph.invoke({"user_input": message, "session_id": session_id}, config={
-        **thread(session_id), "run_name": "parkwise_turn", "metadata": {"session_id": session_id}})
+    """Run one user turn for a session and return the final state.
+
+    Traced as one "chat_turn" span (session = chat session) with the graph's nodes, LLM and tool calls
+    as children; the routing outcome is added as attributes."""
+    with app_span("chat_turn", session_id) as span:
+        state = graph.invoke({"user_input": message, "session_id": session_id}, config={
+            **thread(session_id), "run_name": "parkwise_turn", "metadata": {"session_id": session_id}})
+        span.set_attribute("input.value", state.get("safe_input", ""))
+        span.set_attribute("output.value", state.get("answer", ""))
+        set_attributes(span, intent=state.get("intent"), route_source=state.get("route_source"),
+                       tools_used=state.get("tools_used"), blocked=bool(state.get("blocked")),
+                       price_check=state.get("price_check"), llm_error=state.get("llm_error"),
+                       booking_created=(state.get("booking_created") or {}).get("reference"),
+                       total_ms=round(sum((state.get("timings") or {}).values()), 1))
+        return state
 
 
 def add_assistant_message(graph: CompiledStateGraph, session_id: str, text: str) -> bool:

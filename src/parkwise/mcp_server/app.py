@@ -33,6 +33,7 @@ from starlette.responses import JSONResponse
 
 from parkwise.mcp_server.config import McpServerSettings, get_server_settings
 from parkwise.mcp_server.ledger import Ledger, ReservationEntry
+from parkwise.observability import set_attributes, setup_tracing, span
 
 log = logging.getLogger("parkwise.mcp")
 
@@ -106,23 +107,28 @@ def build_mcp(ledger: Ledger, settings: McpServerSettings) -> FastMCP:
         """Append one approved reservation to the reservations file as
         'Name | Car Number | Reservation Period | Approval Time'. Calling it again with the same reference
         writes nothing and returns status 'duplicate'."""
-        try:
-            entry = ReservationEntry(reference=reference, kind=kind, name=name, car_plate=car_plate, start=start,
-                                     end=end, approved_at=approved_at)
-        except ValidationError as exc:
-            problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'entry'}: {e['msg']}" for e in exc.errors())
-            log.warning("Rejected reservation %s: %s", reference[:20], problems)
-            return RecordResult(status="rejected", error=problems)
-        status, line = ledger.record(entry)
-        log.info("Reservation %s %s", entry.reference, status)  # the reference only: no personal data in logs
-        return RecordResult(status=status, reference=entry.reference, line=line)
+        with span("mcp.record_confirmed_reservation", kind="TOOL", reference=reference[:20]) as current:
+            try:
+                entry = ReservationEntry(reference=reference, kind=kind, name=name, car_plate=car_plate, start=start,
+                                         end=end, approved_at=approved_at)
+            except ValidationError as exc:
+                problems = "; ".join(f"{'.'.join(map(str, e['loc'])) or 'entry'}: {e['msg']}" for e in exc.errors())
+                log.warning("Rejected reservation %s: %s", reference[:20], problems)
+                set_attributes(current, status="rejected")
+                return RecordResult(status="rejected", error=problems)
+            status, line = ledger.record(entry)
+            set_attributes(current, status=status)  # no line: it holds the name and the plate
+            log.info("Reservation %s %s", entry.reference, status)  # the reference only: no personal data in logs
+            return RecordResult(status=status, reference=entry.reference, line=line)
 
     @mcp.tool(annotations=ToolAnnotations(title="Read a recorded reservation", readOnlyHint=True,
                                           openWorldHint=False))
     def get_recorded_reservation(reference: str) -> LookupResult:
         """Return the line recorded for a reservation reference, if any."""
-        line = ledger.lookup(reference)
-        return LookupResult(found=line is not None, reference=reference.strip().upper()[:20], line=line)
+        with span("mcp.get_recorded_reservation", kind="TOOL", reference=reference[:20]) as current:
+            line = ledger.lookup(reference)
+            set_attributes(current, found=line is not None)
+            return LookupResult(found=line is not None, reference=reference.strip().upper()[:20], line=line)
 
     return mcp
 
@@ -152,6 +158,7 @@ def create_app(settings: McpServerSettings | None = None) -> FastAPI:
 
     app.mount("/", mcp_app)
     app.add_middleware(BearerAuth, token=token, max_failed=settings.mcp_max_failed_auth)
+    setup_tracing(settings, "parkwise-mcp", app=app)  # added last = outermost: rejected requests are traced too
     app.state.ledger, app.state.mcp = ledger, mcp
     return app
 

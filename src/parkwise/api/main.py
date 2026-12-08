@@ -42,6 +42,7 @@ from parkwise.hitl.store import ApprovalStore
 from parkwise.knowledge.store import KnowledgeBase
 from parkwise.llm.embeddings import get_embeddings
 from parkwise.llm.factory import LLMConfigError, get_chat_model, model_name
+from parkwise.observability import setup_tracing, shutdown_tracing
 
 log = logging.getLogger("parkwise.api")
 
@@ -205,6 +206,7 @@ async def lifespan(app: FastAPI):
     yield
     stop.set()
     state.close()
+    shutdown_tracing()
 
 
 def _sweep_loop(state: AppState, stop: threading.Event) -> None:
@@ -227,6 +229,11 @@ async def timing_log(request: Request, call_next):
     log.info("%s %s -> %s in %.0f ms", request.method, request.url.path, response.status_code,
              (time.perf_counter() - t0) * 1000)
     return response
+
+
+# Observability: with OBSERVABILITY=phoenix every request, graph node, LLM and tool call is traced to Phoenix.
+# Done at import because middleware cannot be added once the app has started.
+setup_tracing(get_settings(), "parkwise-api", app=app)
 
 
 def _core(request: Request) -> AppState:

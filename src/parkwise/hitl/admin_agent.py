@@ -13,6 +13,7 @@ What the LLM may and may not do:
   and every text the user receives (prices, links, dates) is written by code."""
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import html
 import logging
@@ -36,6 +37,7 @@ from parkwise.hitl.mailer import Email, Mailer
 from parkwise.hitl.messages import AdminDecision, ApprovalRequest
 from parkwise.hitl.recorder import DisabledRecorder, Recorder, RecorderError, entry_for
 from parkwise.hitl.store import ApprovalStore
+from parkwise.observability import app_span
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +109,9 @@ class AdminAgent:
         self.store.create(req, token_hash(token))
         log.info("Approval request %s registered for the administrator", req.reference)
         if background:
-            threading.Thread(target=self._deliver_safely, args=(req.reference, token), daemon=True).start()
+            # copy_context: the e-mail chain's spans stay in the reservation's trace
+            ctx = contextvars.copy_context()
+            threading.Thread(target=ctx.run, args=(self._deliver_safely, req.reference, token), daemon=True).start()
             return {"reference": req.reference, "status": "pending", "email_status": "queued"}
         out = self.deliver(req.reference, token)
         return {"reference": req.reference, "status": "pending", "email_status": out["email_status"]}
@@ -343,6 +347,13 @@ class AdminAgent:
         return parse_llm_json(raw, [r["reference"] for r in pending])
 
     def chat(self, admin_session: str, text: str) -> str:
+        with app_span("admin_assistant", f"admin:{admin_session}") as span:
+            span.set_attribute("input.value", text)
+            answer = self._chat(admin_session, text)
+            span.set_attribute("output.value", answer)
+            return answer
+
+    def _chat(self, admin_session: str, text: str) -> str:
         self.expire_stale()
         with self._lock:
             session = self._sessions.setdefault(admin_session, _AdminSession())

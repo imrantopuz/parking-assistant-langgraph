@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,6 +25,11 @@ class McpServerSettings(BaseSettings):
     mcp_max_request_bytes: int = 64 * 1024
     mcp_max_failed_auth: int = 10  # per client address and minute; more -> 429
     log_level: str = "INFO"
+    # Observability (Stage 4): "phoenix" sends OpenTelemetry traces to a self-hosted Arize Phoenix
+    observability: Literal["off", "phoenix"] = "off"
+    phoenix_collector_endpoint: str = "http://localhost:6006"
+    phoenix_project: str = "parkwise"
+    observability_pii_mask: bool = True  # mask names, phones, plates ... in traces with the PII detector
 
     @property
     def allowed_hosts(self) -> list[str]:

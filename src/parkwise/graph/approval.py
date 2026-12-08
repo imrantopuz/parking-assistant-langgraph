@@ -30,9 +30,11 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
+from opentelemetry import trace
 
 from parkwise.hitl.admin_agent import AdminAgent, DecisionResult
 from parkwise.hitl.messages import AdminDecision, ApprovalRequest
+from parkwise.observability import app_span, set_attributes
 
 log = logging.getLogger(__name__)
 
@@ -132,10 +134,18 @@ class ApprovalWorkflow:
         Called from the conversation graph's booking node. It runs in an empty context so LangGraph does not
         treat it as a subgraph of the conversation (its interrupt would otherwise pause the user's chat)."""
         ref = created["reference"]
-        state = contextvars.Context().run(self.graph.invoke, {
-            "reference": ref, "kind": created["kind"], "reservation_id": created["id"], "session_id": session_id,
-        }, thread(ref))
+        chat_turn = trace.get_current_span().get_span_context()  # linked, not parent: its own trace
+        state = contextvars.Context().run(self._start, ref, created, session_id, chat_turn)
         return {"reference": ref, "status": state.get("status", "pending"), "email_status": state.get("email_status")}
+
+    def _start(self, ref: str, created: dict, session_id: str, chat_turn) -> ApprovalState:
+        links = [trace.Link(chat_turn)] if chat_turn.is_valid else []
+        with app_span("reservation.start", f"reservation:{ref}", links=links, reference=ref,
+                      kind=created["kind"], chat_session=session_id) as span:
+            state = self.graph.invoke({"reference": ref, "kind": created["kind"], "reservation_id": created["id"],
+                                       "session_id": session_id}, thread(ref))
+            set_attributes(span, waiting_at=self.position(ref), email_status=state.get("email_status"))
+            return state
 
     def position(self, reference: str) -> str | None:
         """Where the reservation's thread is: the node it waits at, 'done', or None if it has no thread."""
@@ -157,6 +167,14 @@ class ApprovalWorkflow:
     def decide(self, decision: AdminDecision) -> DecisionResult:
         """Administrator (or timeout) → workflow: resume the paused thread with the decision."""
         ref = decision.reference.upper()
+        with app_span("reservation.decide", f"reservation:{ref}", reference=ref, action=decision.action,
+                      decided_by=decision.decided_by) as span:
+            result = self._decide(ref, decision)
+            set_attributes(span, ok=result.ok, status=(result.request or {}).get("status"),
+                           record_status=(result.request or {}).get("record_status"), waiting_at=self.position(ref))
+            return result
+
+    def _decide(self, ref: str, decision: AdminDecision) -> DecisionResult:
         with self._lock(ref):
             where = self.position(ref)
             if where is None:  # requested before Stage 4: no workflow thread, the admin agent decides directly
@@ -173,11 +191,12 @@ class ApprovalWorkflow:
         """Resume threads paused at await_retry (the MCP server was down)."""
         out = {}
         for ref in self.store.records_to_retry(self.admin.record_max_attempts):
-            with self._lock(ref):
+            with app_span("reservation.retry_record", f"reservation:{ref}", reference=ref) as span, self._lock(ref):
                 if self.position(ref) == "await_retry":
                     out[ref] = self.graph.invoke(Command(resume="retry"), thread(ref)).get("record_status")
                 else:
                     out[ref] = self.admin.record(ref)
+                set_attributes(span, record_status=out[ref])
         return out
 
     def sweep(self) -> None:

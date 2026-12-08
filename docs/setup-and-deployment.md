@@ -27,6 +27,7 @@ Set in `.env`: `MCP_TOKEN` (at least 16 characters, e.g. `openssl rand -hex 24`)
 | Administrator's mailbox | http://localhost:8025 |
 | API docs | http://localhost:8000/docs |
 | Both LangGraph graphs (live diagram) | http://localhost:8000/graphs |
+| Traces (Phoenix) | http://localhost:6006 (`make phoenix` locally, `OBSERVABILITY=phoenix`) |
 | A reservation's workflow thread | `curl -H "X-Admin-Token: $ADMIN_TOKEN" localhost:8000/admin/approvals/DP-000678/workflow` |
 
 ## 2. Docker + Terraform
@@ -43,11 +44,13 @@ Containers: Weaviate, Mailpit, MCP server, API, UI on the `parkwise` network; po
 | `parkwise-app-state` (`/app/state` in the API) | `parking.db` and, new in Stage 4, `checkpoints.sqlite` (chat sessions, paused approvals) |
 | `parkwise-mcp-data` (`/app/state` in the MCP server) | `reservations.txt` and its `.refs` side file |
 | `parkwise-weaviate-data` | the vector index |
+| `parkwise-phoenix-data` | Phoenix traces (Stage 4 observability) |
 
 Because the checkpoints are on a volume, a redeploy (new image) keeps every chat history and every reservation
 waiting for the administrator; the decision resumes the thread in the new container.
 
-Terraform variables new in Stage 4: `router_mode` (`agent` default, or `rules`).
+Terraform variables new in Stage 4: `router_mode` (`agent` default, or `rules`), `observability` (`phoenix`
+default, or `off`), `phoenix_image`, `phoenix_port`. See [observability.md](observability.md).
 
 ## 3. Jenkins pipeline
 
@@ -58,12 +61,12 @@ Terraform variables new in Stage 4: `router_mode` (`agent` default, or `rules`).
 | **Integration tests** | all | `tests/test_integration.py` + `tests/test_load_components.py` → `reports/junit-integration.xml` |
 | Build images, Container check | all | images tagged with the commit; new API image + throwaway Weaviate + MCP server, booking approved and found in the file |
 | Deploy (Terraform) | main | `terraform apply -var router_mode=$ROUTER_MODE …` |
-| Smoke test | main | health, `/graphs`, booking, guardrail, RAG, approval flow incl. the workflow thread at `await_decision`, MCP checks |
+| Smoke test | main | health, Phoenix received traces, `/graphs`, booking, guardrail, RAG, approval flow incl. the workflow thread at `await_decision`, MCP checks |
 | **Load tests** | main | `loadtest.py chat` / `admin` / `mcp` with thresholds → `reports/load/*.json` |
 | Evaluation | main | offline metrics |
 | End-to-end evaluation | main, `RUN_E2E_EVAL` | answers, judge, **router agent accuracy**; fails if every provider was skipped |
 
-Build parameters: `LLM_PROVIDER`, **`ROUTER_MODE`**, `RUN_E2E_EVAL`, `E2E_PROVIDERS`, `OPENAI_MODEL`, `E2E_JUDGE`.
+Build parameters: `LLM_PROVIDER`, **`ROUTER_MODE`**, **`OBSERVABILITY`**, `RUN_E2E_EVAL`, `E2E_PROVIDERS`, `OPENAI_MODEL`, `E2E_JUDGE`.
 Credentials (unchanged from Stage 3): `github-token`, `gemini-api-key`, `openai-api-key`, `parkwise-admin-token`,
 `parkwise-mcp-token`.
 
@@ -71,6 +74,7 @@ Credentials (unchanged from Stage 3): `github-token`, `gemini-api-key`, `openai-
 
 | Task | How |
 |---|---|
+| Debug one answer or one reservation | Phoenix → session = chat session id or `reservation:DP-…` ([observability.md](observability.md)) |
 | See where a reservation is | `GET /admin/approvals/{ref}/workflow` (`waiting_at`: `await_decision`, `await_retry` or `null` when done) |
 | Requests waiting for the administrator | Administrator page, `GET /admin/approvals?status=pending`, or `list` in the admin assistant |
 | MCP server was down | Nothing to do: threads wait at `await_retry`, the sweep resumes them every 60 s (`RECORD_RETRY_S`) |

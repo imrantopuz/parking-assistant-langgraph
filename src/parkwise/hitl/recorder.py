@@ -7,6 +7,7 @@ reservations file is a fixed step of the approval, done by code with the reserva
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -100,8 +101,9 @@ def _run_sync(make_coro):
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(make_coro())
+    ctx = contextvars.copy_context()  # the trace context goes along, so the MCP call stays in the same trace
     with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(lambda: asyncio.run(make_coro())).result()
+        return pool.submit(ctx.run, lambda: asyncio.run(make_coro())).result()
 
 
 def _root_cause(exc: BaseException) -> str:

@@ -29,3 +29,7 @@ output "admin_mailbox_url" {
 output "mcp_url" {
   value = "http://localhost:${var.mcp_port}/mcp"
 }
+
+output "phoenix_url" {
+  value = "http://localhost:${var.phoenix_port}"
+}

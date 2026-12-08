@@ -1,7 +1,7 @@
 PROVIDERS ?= ollama openai
 JUDGE ?= openai:gpt-4.1-mini
 
-.PHONY: setup seed weaviate mailpit mcp ingest api ui test test-unit test-integration lint eval eval-e2e eval-rules images container-check deploy destroy smoke load
+.PHONY: setup seed weaviate mailpit mcp phoenix ingest api ui test test-unit test-integration lint eval eval-e2e eval-rules images container-check deploy destroy smoke load
 
 PY ?= python3.11
 VENV = .venv
@@ -25,6 +25,9 @@ weaviate:         ## run Weaviate alone (for local development without Terraform
 
 mailpit:          ## run Mailpit alone (admin mailbox for local development: SMTP 1025, web UI 8025)
 	docker run -d --name parkwise-mailpit-dev -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.31.6
+
+phoenix:          ## run Phoenix alone (traces UI on 6006; set OBSERVABILITY=phoenix in .env)
+	docker run -d --name parkwise-phoenix-dev -p 127.0.0.1:6006:6006 -v parkwise-phoenix-dev:/mnt/data -e PHOENIX_WORKING_DIR=/mnt/data arizephoenix/phoenix:version-22.2
 
 ingest:           ## (re)build the vector index from data/static
 	$(BIN)/python -m parkwise.knowledge.ingest

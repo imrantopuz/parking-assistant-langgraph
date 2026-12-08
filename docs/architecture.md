@@ -152,6 +152,7 @@ sequenceDiagram
 | Weaviate | 13 policy documents, 72 chunks, hybrid search (vector + BM25), PII masked before embedding |
 | SQLite `parking.db` | Tariffs, rules, spaces, live occupancy, subscribers, reservations, approval requests, notifications |
 | SQLite `checkpoints.sqlite` | LangGraph checkpoints: chat histories and unfinished bookings, paused reservation workflows |
+| Phoenix (`parkwise-phoenix-data`) | OpenTelemetry traces of every component, personal data removed ([observability.md](observability.md)) |
 | `reservations.txt` (MCP volume) | `Name \| Car Number \| Reservation Period \| Approval Time`, one line per approved reservation |
 
 ## Design decisions

@@ -105,6 +105,53 @@ resource "docker_container" "mailpit" {
   }
 }
 
+# ------------------------------------------------ Phoenix (Stage 4: observability)
+# Arize Phoenix receives OpenTelemetry traces from the API and the MCP server (OTLP over HTTP on phoenix:6006)
+# and shows them at http://localhost:6006. Traces live on their own volume; personal data is removed by the
+# services before export (src/parkwise/observability.py).
+resource "docker_image" "phoenix" {
+  name         = var.phoenix_image
+  keep_locally = true
+}
+
+resource "docker_volume" "phoenix_data" {
+  name = "parkwise-phoenix-data"
+}
+
+resource "docker_container" "phoenix" {
+  name    = "parkwise-phoenix"
+  image   = docker_image.phoenix.image_id
+  restart = "unless-stopped"
+  env = [
+    "PHOENIX_WORKING_DIR=/mnt/data",
+    "PHOENIX_PORT=6006",
+  ]
+
+  ports {
+    internal = 6006
+    external = var.phoenix_port
+    ip       = "127.0.0.1"
+  }
+
+  volumes {
+    volume_name    = docker_volume.phoenix_data.name
+    container_path = "/mnt/data"
+  }
+
+  networks_advanced {
+    name    = docker_network.parkwise.name
+    aliases = ["phoenix"]
+  }
+
+  dynamic "labels" {
+    for_each = local.labels
+    content {
+      label = labels.key
+      value = labels.value
+    }
+  }
+}
+
 # ------------------------------------------- MCP server (Stage 3: reservations file)
 # Same image as the API, started with the MCP server instead. Writes /app/state/reservations.txt on its own
 # volume; non-root (image user), read-only root file system, bearer token required.
@@ -124,6 +171,9 @@ resource "docker_container" "mcp" {
     "MCP_LEDGER_PATH=/app/state/reservations.txt",
     "MCP_ALLOWED_HOSTS=mcp:8100,localhost:${var.mcp_port},127.0.0.1:${var.mcp_port}",
     "PYTHONDONTWRITEBYTECODE=1",
+    "OBSERVABILITY=${var.observability}",
+    "PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006",
+    "OBSERVABILITY_PII_MASK=false", # its spans carry only the reference and the status, no personal data
   ]
 
   ports {
@@ -189,6 +239,8 @@ resource "docker_container" "api" {
     "APPROVAL_TIMEOUT_MIN=${var.approval_timeout_min}",
     "MCP_URL=http://mcp:8100/mcp",
     "MCP_TOKEN=${var.mcp_token}",
+    "OBSERVABILITY=${var.observability}",
+    "PHOENIX_COLLECTOR_ENDPOINT=http://phoenix:6006",
   ]
 
   ports {
@@ -218,7 +270,7 @@ resource "docker_container" "api" {
     }
   }
 
-  depends_on = [docker_container.weaviate, docker_container.mailpit, docker_container.mcp]
+  depends_on = [docker_container.weaviate, docker_container.mailpit, docker_container.mcp, docker_container.phoenix]
 }
 
 # ------------------------------------------------------------- Streamlit UI

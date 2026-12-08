@@ -13,6 +13,8 @@ pipeline {
 
   parameters {
     choice(name: 'LLM_PROVIDER', choices: ['ollama', 'gemini', 'openai'], description: 'Default LLM of the deployed API')
+    choice(name: 'OBSERVABILITY', choices: ['phoenix', 'off'],
+           description: 'Trace the deployed API and MCP server to the Phoenix container (http://localhost:6006)')
     choice(name: 'ROUTER_MODE', choices: ['agent', 'rules'],
            description: 'Router of the deployed API: tool-calling agent (Stage 4) or the Stage 1 rules')
     booleanParam(name: 'RUN_E2E_EVAL', defaultValue: false,
@@ -43,6 +45,7 @@ pipeline {
     LLM_PROVIDER = "${params.LLM_PROVIDER ?: 'ollama'}"
     ROUTER_MODE = "${params.ROUTER_MODE ?: 'agent'}"
     OPENAI_MODEL = "${params.OPENAI_MODEL ?: 'gpt-4.1-mini'}"
+    OBSERVABILITY = "${params.OBSERVABILITY ?: 'phoenix'}"
   }
 
   stages {
@@ -128,7 +131,7 @@ pipeline {
             mkdir -p "$(dirname "$TF_STATE")"
             terraform -chdir=$TF_DIR init -input=false -backend-config="path=$TF_STATE"
             terraform -chdir=$TF_DIR apply -auto-approve -input=false \
-              -var image_tag=${IMAGE_TAG} -var llm_provider=${LLM_PROVIDER} -var router_mode=${ROUTER_MODE} -var openai_model=${OPENAI_MODEL}
+              -var image_tag=${IMAGE_TAG} -var llm_provider=${LLM_PROVIDER} -var router_mode=${ROUTER_MODE} -var observability=${OBSERVABILITY} -var openai_model=${OPENAI_MODEL}
           '''
         }
       }
@@ -139,7 +142,10 @@ pipeline {
       steps {
         withCredentials([string(credentialsId: 'parkwise-admin-token', variable: 'ADMIN_TOKEN'),
                          string(credentialsId: 'parkwise-mcp-token', variable: 'MCP_TOKEN')]) {
-          sh 'MAILPIT_URL=http://localhost:8025 MCP_URL=http://localhost:8100 scripts/smoke_test.sh $API_URL'
+          sh '''
+            PHOENIX_URL=$([ "$OBSERVABILITY" = phoenix ] && echo http://localhost:6006)
+            MAILPIT_URL=http://localhost:8025 MCP_URL=http://localhost:8100 PHOENIX_URL=$PHOENIX_URL scripts/smoke_test.sh $API_URL
+          '''
         }
       }
     }

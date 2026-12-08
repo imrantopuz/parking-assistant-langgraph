@@ -24,8 +24,14 @@ its state is saved by a **SQLite checkpointer**, and the administrator's decisio
 Built with Python, **LangGraph** and **LangChain**, **Weaviate**, SQLite, Microsoft **Presidio**, FastAPI, the MCP
 Python SDK and Streamlit. CI/CD with **Jenkins**, infrastructure as code with **Terraform** (Docker provider).
 
+**Observability:** every component is traced with OpenTelemetry to a self-hosted **Arize Phoenix**
+(http://localhost:6006): each chat turn with its graph nodes, LLM prompts, tool calls and routing decision, and each
+reservation's life from the e-mail to the MCP server's write, as one searchable session. Names, plates, phone
+numbers and tokens are removed before a span is exported.
+
 Documentation: [architecture](docs/architecture.md) · [agent and server logic](docs/agents-and-servers.md) ·
-[setup and deployment](docs/setup-and-deployment.md) · [load testing](docs/load-testing.md)
+[setup and deployment](docs/setup-and-deployment.md) · [load testing](docs/load-testing.md) ·
+[observability](docs/observability.md)
 
 | Stage 1 requirement | Where |
 |---|---|
@@ -35,7 +41,7 @@ Documentation: [architecture](docs/architecture.md) · [agent and server logic](
 | 3. Provide information + collect reservation input | `graph/facts.py` (exact SQL facts), `graph/booking.py` (slot filling) |
 | 4. Guardrails with pre-trained NLP | Presidio + spaCy NER (`guardrails/`), applied to input, output and ingestion |
 | 5. Evaluation (performance + Recall@K / Precision@K) | `evaluation/run.py` → `reports/eval/report.md` |
-| Extras: README, ≥2 tests per module, CI/CD, IaC | this file, `tests/` (279 tests), `Jenkinsfile`, `infra/terraform/` |
+| Extras: README, ≥2 tests per module, CI/CD, IaC | this file, `tests/` (285 tests), `Jenkinsfile`, `infra/terraform/` |
 
 | Stage 2 requirement | Where |
 |---|---|
@@ -64,6 +70,7 @@ Documentation: [architecture](docs/architecture.md) · [agent and server logic](
 | 3. Workflow logic and testing of the whole system | `tests/test_integration.py` (API + both graphs + admin agent + real MCP server, restarts, MCP outage), `tests/test_approval_workflow.py`, `tests/test_router_agent.py` |
 | Load testing per component | `scripts/loadtest.py chat \| admin \| mcp`, `tests/test_load_components.py`, [docs/load-testing.md](docs/load-testing.md) |
 | 4. Documentation | [architecture](docs/architecture.md), [agents and servers](docs/agents-and-servers.md), [setup and deployment](docs/setup-and-deployment.md) |
+| Observability (own requirement) | `observability.py`, Phoenix container in Terraform, [docs/observability.md](docs/observability.md), `tests/test_observability.py` |
 | Router as an agent (own requirement) | tool-calling router agent; routing accuracy per LLM in the evaluation; `ROUTER_MODE=rules` for comparison |
 
 ---
@@ -441,7 +448,7 @@ admin agent records approvals through it as in production:
 ## Tests
 
 ```bash
-make test              # 279 tests, no LLM, Docker or SMTP server needed (MCP tests start a local MCP server)
+make test              # 285 tests, no LLM, Docker or SMTP server needed (MCP tests start a local MCP server)
 make test-integration  # only the whole-system and in-process load tests
 make lint
 ```
@@ -460,6 +467,7 @@ store tests use the in-memory backend with hashing embeddings.
 | `graph/agent` (conversation graph), `graph/tools` | `test_agent.py`, `test_router_agent.py`, `test_tools.py` |
 | `graph/approval` (reservation workflow) | `test_approval_workflow.py` |
 | Whole system | `test_integration.py` (integration), `test_load_components.py` (concurrency per component) |
+| `observability` | `test_observability.py` (spans, sessions, trace across API and MCP server, no personal data) |
 | `scripts/loadtest.py` | `test_loadtest.py` |
 | `guardrails/pii`, `guardrails/policy` | `test_pii.py`, `test_policy.py` |
 | `llm/factory`, `llm/embeddings` | `test_llm.py` |
@@ -576,6 +584,10 @@ All settings are environment variables (see `.env.example`). The most important:
 |---|---|---|
 | `LLM_PROVIDER` | `ollama` | `ollama`, `gemini` or `openai` (the UI can override per request) |
 | `ROUTER_MODE` | `agent` | `agent`: tool-calling router agent with the rule safety net; `rules`: Stage 1 rule router only |
+| `OBSERVABILITY` | `off` | `phoenix`: send traces to Phoenix (Terraform deploys with `phoenix`) |
+| `PHOENIX_COLLECTOR_ENDPOINT` | `http://localhost:6006` | Phoenix's OTLP/HTTP endpoint (`http://phoenix:6006` in Docker) |
+| `PHOENIX_PROJECT` | `parkwise` | Phoenix project; evaluation runs use `<project>-eval` |
+| `OBSERVABILITY_PII_MASK` | `true` | mask free text in traces with the PII detector (structured personal fields are always removed) |
 | `CHECKPOINT_PATH` | empty | LangGraph checkpoints (SQLite); empty = `checkpoints.sqlite` next to `DB_PATH` |
 | `OLLAMA_MODEL` / `OLLAMA_CPU_ONLY` | `qwen2.5:3b` / `true` | local model; `num_gpu=0` keeps it on the CPU |
 | `GEMINI_MODEL` / `GOOGLE_API_KEY` | `gemini-3.8-flash` | Gemini model and key |

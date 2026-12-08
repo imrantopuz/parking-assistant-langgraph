@@ -41,6 +41,7 @@ from parkwise.guardrails.policy import Guardrails
 from parkwise.knowledge.store import KnowledgeBase
 from parkwise.llm.embeddings import get_embeddings
 from parkwise.llm.factory import get_chat_model, model_name
+from parkwise.observability import setup_tracing, shutdown_tracing
 
 log = logging.getLogger("parkwise.eval")
 KS = (1, 3, 5)
@@ -569,6 +570,8 @@ def run(args: argparse.Namespace) -> dict:
                  "weaviate_collection": "ParkingDocsEval"}
     settings = base.model_copy(update=overrides)
     router_mode = getattr(args, "router", "agent")
+    # With OBSERVABILITY=phoenix, evaluation runs are traced to their own Phoenix project (<project>-eval)
+    setup_tracing(settings.model_copy(update={"phoenix_project": f"{settings.phoenix_project}-eval"}), "parkwise-eval")
     qa = json.loads(Path(args.dataset).read_text(encoding="utf-8"))
     items = qa["items"]
 
@@ -641,6 +644,7 @@ def run(args: argparse.Namespace) -> dict:
             report["hitl"]["replies_llm"][provider] = hitl_eval.eval_replies(hitl_path, repo, guard, tmp, llm=llm)
     kb.close()
     shutil.rmtree(tmp, ignore_errors=True)
+    shutdown_tracing()  # flush the evaluation's traces
     return report
 
 
