@@ -59,3 +59,9 @@ def test_thresholds_fail_a_bad_run():
     assert loadtest.check(ok, 0.1) == []
     assert "exactly once" in loadtest.check({**ok, "decided_exactly_once": 3}, None)[0]
     assert "error rate" in loadtest.check({**ok, "component": "chat", "errors": 2}, 0.1)[0]
+
+
+def test_random_plates_are_valid_turkish_plates():
+    from parkwise.extract import parse_plate
+
+    assert all(parse_plate(loadtest.random_plate()) for _ in range(200))

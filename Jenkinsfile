@@ -39,6 +39,10 @@ pipeline {
     TF_DIR = 'infra/terraform'
     TF_STATE = "${env.HOME}/.parkwise/terraform.tfstate"
     API_URL = 'http://localhost:8000'
+    // The first build of a new job runs before Jenkins has read the parameters, so they are empty: use the defaults
+    LLM_PROVIDER = "${params.LLM_PROVIDER ?: 'ollama'}"
+    ROUTER_MODE = "${params.ROUTER_MODE ?: 'agent'}"
+    OPENAI_MODEL = "${params.OPENAI_MODEL ?: 'gpt-4.1-mini'}"
   }
 
   stages {

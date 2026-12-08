@@ -64,7 +64,8 @@ def summarize(component: str, users: int, results: list[dict], wall_s: float, **
 
 
 def random_plate() -> str:
-    return f"34 {''.join(random.choices(string.ascii_uppercase, k=3))} {random.randint(100, 9999)}"
+    """A valid Turkish plate: with three letters the number has two or three digits (e.g. 34 ABC 123)."""
+    return f"34 {''.join(random.choices(string.ascii_uppercase, k=3))} {random.randint(10, 999)}"
 
 
 # ------------------------------------------------------------------- chat dialogue
@@ -112,13 +113,15 @@ def booking_dates(n: int, today: date, per_day: int = 5) -> list[date]:
     return out
 
 
-async def create_booking(client: httpx.AsyncClient, day: date) -> str | None:
+async def create_booking(client: httpx.AsyncClient, day: date) -> tuple[str | None, str | None]:
+    """Book a day pass through the chat. Returns (reference, None) or (None, the chatbot's last answer)."""
     session = f"loadtest-{uuid.uuid4().hex[:12]}"
     body = {}
     for msg in [f"Book a day pass on {day.isoformat()}", "Load Test", random_plate(), "yes"]:
         r = await client.post("/chat", json={"session_id": session, "message": msg})
-        body = r.json() if r.status_code == 200 else {}
-    return (body.get("booking_created") or {}).get("reference")
+        body = r.json() if r.status_code == 200 else {"answer": f"HTTP {r.status_code}"}
+    ref = (body.get("booking_created") or {}).get("reference")
+    return ref, None if ref else body.get("answer")
 
 
 async def run_admin(args) -> dict:
@@ -128,12 +131,13 @@ async def run_admin(args) -> dict:
     async with httpx.AsyncClient(base_url=args.url, timeout=600) as client:
         sem = asyncio.Semaphore(args.users)
 
-        async def setup(day: date) -> str | None:
+        async def setup(day: date) -> tuple[str | None, str | None]:
             async with sem:
                 return await create_booking(client, day)
 
-        refs = [r for r in await asyncio.gather(*(setup(d) for d in booking_dates(args.requests, date.today())))
-                if r]
+        created = await asyncio.gather(*(setup(d) for d in booking_dates(args.requests, date.today())))
+        refs = [ref for ref, _ in created if ref]
+        setup_errors = sorted({err for ref, err in created if not ref and err})
         results: list = []
 
         async def decide(ref: str) -> int:
@@ -156,7 +160,8 @@ async def run_admin(args) -> dict:
         by_ref.setdefault(r["ref"], []).append(r["status"])
     exactly_once = sum(sorted(s) == [200, 409] for s in by_ref.values())
     return summarize("admin", args.users, results, wall, action=action, bookings_created=len(refs),
-                     bookings_failed=args.requests - len(refs), decided_exactly_once=exactly_once)
+                     bookings_failed=args.requests - len(refs), setup_errors=setup_errors,
+                     decided_exactly_once=exactly_once)
 
 
 # ------------------------------------------------------------------ MCP recording
