@@ -143,7 +143,8 @@ pipeline {
         withCredentials([string(credentialsId: 'parkwise-admin-token', variable: 'ADMIN_TOKEN'),
                          string(credentialsId: 'parkwise-mcp-token', variable: 'MCP_TOKEN')]) {
           sh '''
-            PHOENIX_URL=$([ "$OBSERVABILITY" = phoenix ] && echo http://localhost:6006)
+            PHOENIX_URL=""
+            if [ "$OBSERVABILITY" = phoenix ]; then PHOENIX_URL=http://localhost:6006; fi
             MAILPIT_URL=http://localhost:8025 MCP_URL=http://localhost:8100 PHOENIX_URL=$PHOENIX_URL scripts/smoke_test.sh $API_URL
           '''
         }

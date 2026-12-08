@@ -119,7 +119,7 @@ if [[ -n "${MCP_URL}" && -n "${MCP_TOKEN}" ]]; then
   fi
 fi
 
-if [[ -n "${PHOENIX_URL}" ]]; then
+if [[ -n "${PHOENIX_URL:-}" ]]; then
   echo "Observability (Stage 4): Phoenix received the smoke test's traces."
   curl -fsS "${PHOENIX_URL}/healthz" > /dev/null
   for i in $(seq 1 15); do
